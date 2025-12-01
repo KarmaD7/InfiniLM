@@ -62,9 +62,70 @@ class BaseModel:
     def __init__(self):
         self.lib = self._load_library()
         register_lib_functions(self.lib)
+        self._register_cache_functions()
 
     def _load_library(self):
         lib_path = os.path.join(
             os.environ.get("INFINI_ROOT"), "lib", "libinfinicore_infer.so"
         )
         return ctypes.CDLL(lib_path)
+    
+    def _register_cache_functions(self):
+        """Register KV cache serialization functions"""
+        # serializeKVCacheToBuffer
+        self.lib.serializeKVCacheToBuffer.argtypes = [
+            POINTER(KVCacheCStruct),  # kv_cache
+            c_size_t,                  # seq_len
+            POINTER(c_void_p),         # buffer
+            POINTER(c_size_t),         # buffer_size
+        ]
+        self.lib.serializeKVCacheToBuffer.restype = c_int
+        
+        # deserializeKVCacheFromBuffer
+        self.lib.deserializeKVCacheFromBuffer.argtypes = [
+            c_void_p,                  # buffer
+            c_size_t,                  # buffer_size
+            c_int,                     # device
+            POINTER(c_int),            # dev_ids
+            c_size_t,                  # ndev
+        ]
+        self.lib.deserializeKVCacheFromBuffer.restype = POINTER(KVCacheCStruct)
+        
+        # freeSerializedBuffer
+        self.lib.freeSerializedBuffer.argtypes = [c_void_p]
+        self.lib.freeSerializedBuffer.restype = None
+    
+    def serialize_kv_cache_to_buffer(self, kv_cache, seq_len):
+        """Serialize KV cache to memory buffer"""
+        buffer = c_void_p()
+        buffer_size = c_size_t()
+        result = self.lib.serializeKVCacheToBuffer(
+            kv_cache,
+            c_size_t(seq_len),
+            ctypes.byref(buffer),
+            ctypes.byref(buffer_size)
+        )
+        if result != 0:
+            raise RuntimeError("Failed to serialize KV cache to buffer")
+        
+        # Convert to bytes
+        data = ctypes.string_at(buffer, buffer_size.value)
+        
+        # Free C buffer
+        self.lib.freeSerializedBuffer(buffer)
+
+        return data
+    
+    def deserialize_kv_cache_from_buffer(self, data, device, dev_ids, ndev):
+        """Deserialize KV cache from memory buffer"""
+        buffer = ctypes.create_string_buffer(data)
+        kv_cache = self.lib.deserializeKVCacheFromBuffer(
+            ctypes.cast(buffer, c_void_p),
+            c_size_t(len(data)),
+            c_int(device),
+            dev_ids,
+            c_size_t(ndev)
+        )
+        if not kv_cache:
+            raise RuntimeError("Failed to deserialize KV cache from buffer")
+        return kv_cache

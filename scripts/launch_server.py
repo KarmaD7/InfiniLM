@@ -2,7 +2,8 @@ from jiuge import JiugeForCauslLM
 from jiuge_awq import JiugeAWQForCausalLM
 from libinfinicore_infer import DeviceType
 from infer_task import InferTask
-from kvcache_pool import KVCachePool
+# from kvcache_pool import KVCachePool
+from kvcache_pool_with_mooncake import KVCachePoolWithMooncake as KVCachePool
 import torch
 
 import argparse
